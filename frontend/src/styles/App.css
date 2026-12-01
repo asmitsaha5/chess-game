@@ -17,10 +17,11 @@
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: center;
-  align-self: stretch;
+  align-self: center;
   gap: 20px;
   width: min(100%, 1140px);
-  margin: 0 auto 24px;  padding: 16px 20px;
+  margin: 0 auto 20px;
+  padding: 16px 22px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
@@ -74,15 +75,30 @@
 
 .top-actions {
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  width: min(100%, 1000px);
-  margin-bottom: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: min(100%, 1140px);
+  margin-bottom: 18px;
 }
 
 .action-row {
   display: flex;
   gap: 10px;
+}
+
+.match-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #c0bcd8;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .restart-button,
@@ -140,10 +156,10 @@
 
 .game-layout {
   display: grid;
-  grid-template-columns: minmax(360px, 560px) minmax(280px, 380px);
-  gap: 24px;
+  grid-template-columns: minmax(380px, 640px) minmax(320px, 1fr);
+  gap: 28px;
   align-items: start;
-  width: min(100%, 1000px);
+  width: min(100%, 1140px);
 }
 
 .board-panel,
@@ -151,11 +167,17 @@
   min-width: 0;
 }
 
+.board-panel {
+  display: flex;
+  justify-content: center;
+}
+
 /* ─── Chess Board ───────────────────────────────────────────────────── */
 
 .chessboard-container {
   position: relative;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   overflow: hidden;
   border-radius: 14px;
   box-shadow:
@@ -294,13 +316,13 @@
 .promotion-options button {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 12px;
-  padding: 16px 10px;
+  padding: 15px 12px;
   background: rgba(255, 255, 255, 0.07);
   color: white;
   cursor: pointer;
   font: inherit;
   font-weight: 700;
-  font-size: 1.5rem;
+  font-size: 1rem;
   transition: all 0.18s ease;
 }
 
@@ -317,10 +339,10 @@
 .welcome-card {
   position: relative;
   z-index: 201;
-  width: min(92vw, 480px);
+  width: min(92vw, 520px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 24px;
-  padding: 36px 32px;
+  padding: 36px 36px;
   background: linear-gradient(160deg, #1f1d30, #17162a);
   box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
   text-align: center;
@@ -396,15 +418,39 @@
 .welcome-options button,
 .welcome-difficulty-option {
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  padding: 12px 10px;
+  border-radius: 12px;
+  padding: 13px 12px;
   background: rgba(255, 255, 255, 0.06);
   color: #c0bcd8;
   cursor: pointer;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.9rem;
   font-weight: 700;
   transition: all 0.18s ease;
+}
+
+.side-choice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 15px 14px !important;
+  font-size: 0.95rem !important;
+}
+
+.side-choice-icon {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.side-choice-btn.side-w {
+  background: rgba(255, 255, 255, 0.11);
+  color: #f8f7fc;
+}
+
+.side-choice-btn.side-b {
+  background: rgba(15, 14, 24, 0.65);
+  color: #d4d0e8;
 }
 
 .welcome-options button:hover,
@@ -412,10 +458,11 @@
 .welcome-difficulty-option:hover,
 .welcome-difficulty-option:focus-visible,
 .welcome-difficulty-option.active {
-  border-color: rgba(244, 201, 93, 0.7);
-  background: rgba(244, 201, 93, 0.14);
+  border-color: rgba(244, 201, 93, 0.75);
+  background: rgba(244, 201, 93, 0.16);
   color: #f4c95d;
-  box-shadow: 0 2px 10px rgba(244, 201, 93, 0.14);
+  box-shadow: 0 4px 14px rgba(244, 201, 93, 0.18);
+  transform: translateY(-1px);
 }
 
 /* ─── Side Panel ────────────────────────────────────────────────────── */
@@ -423,10 +470,7 @@
 .side-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  height: 560px;
-  overflow-y: auto;
-  padding-right: 2px;
+  gap: 14px;
 }
 
 /* ─── Cards ─────────────────────────────────────────────────────────── */
@@ -534,7 +578,8 @@
 
 .capture-grid {
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .capture-group strong {
@@ -577,10 +622,8 @@
 
 .move-history {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
+  min-height: 150px;
 }
 
 .move-history ol {
@@ -588,10 +631,10 @@
   gap: 6px;
   margin: 0;
   padding: 0;
-  padding-right: 2px;
+  padding-right: 4px;
   list-style: none;
-  overflow: auto;
-  flex: 1;
+  overflow-y: auto;
+  max-height: 220px;
 }
 
 .move-history li {
@@ -638,7 +681,10 @@
   gap: 8px;
   margin: 0;
   padding: 0;
+  padding-right: 4px;
   list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .saved-games li {
@@ -922,9 +968,9 @@
   background: linear-gradient(160deg, #1f1d30, #17162a);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 20px;
-  width: min(95vw, 460px);
+  width: min(95vw, 500px);
   box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  padding: 24px;
+  padding: 26px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1025,7 +1071,7 @@
 
 /* ─── Responsive ────────────────────────────────────────────────────── */
 
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   .app {
     padding: 16px 14px 32px;
   }
@@ -1037,11 +1083,12 @@
   }
 
   .header > .theme-picker {
-    display: none;
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .top-actions {
-    align-items: stretch;
+    align-items: center;
   }
 
   .action-row {
@@ -1066,29 +1113,30 @@
 
   .game-layout {
     grid-template-columns: 1fr;
-  }
-
-  .side-panel {
-    height: auto;
-    overflow: visible;
-  }
-
-  .move-history {
-    max-height: 280px;
-  }
-
-  .welcome-backdrop {
-    align-items: start;
-    justify-items: center;
-    overflow: auto;
-    padding: 16px;
+    gap: 20px;
   }
 
   .welcome-card {
-    width: min(100%, 400px);
-    max-height: 100%;
-    overflow: auto;
-    margin: auto;
+    width: min(100%, 480px);
+    padding: 28px 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .header {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-bar {
+    flex-wrap: wrap;
+  }
+
+  .capture-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome-card {
+    padding: 24px 20px;
   }
 
   .welcome-difficulty-options {
@@ -1097,16 +1145,6 @@
 
   .welcome-options {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 480px) {
-  .header {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-bar {
-    flex-wrap: wrap;
   }
 
   .game-info h1 {

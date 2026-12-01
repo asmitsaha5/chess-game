@@ -79,7 +79,7 @@ export default function GameReplayModal({ gameData, boardTheme, onClose }) {
         <div className="replay-board-wrap">
           <Chessboard
             position={currentFen}
-            boardWidth={360}
+            boardWidth={Math.min(420, typeof window !== 'undefined' ? Math.max(260, window.innerWidth - 96) : 360)}
             isDraggablePiece={() => false}
             customLightSquareStyle={boardTheme ? { backgroundColor: boardTheme.light } : undefined}
             customDarkSquareStyle={boardTheme ? { backgroundColor: boardTheme.dark } : undefined}

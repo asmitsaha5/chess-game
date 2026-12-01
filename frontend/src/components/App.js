@@ -74,7 +74,7 @@ function App() {
   const [archiveStatus, setArchiveStatus] = useState('loading');
   const [selectedReplayGame, setSelectedReplayGame] = useState(null);
 
-  const [boardWidth, setBoardWidth] = useState(540);
+  const [boardWidth, setBoardWidth] = useState(600);
   const computerMoveTimeout = useRef(null);
   const boardContainerRef = useRef(null);
   const savedPgnRef = useRef(null);
@@ -316,16 +316,20 @@ function App() {
     if (!container) return undefined;
     const updateBoardWidth = () => {
       const width = Math.floor(container.clientWidth);
-      if (width > 0) setBoardWidth(Math.min(560, width));
+      const viewportHeightLimit = window.innerWidth > 900 ? Math.max(400, window.innerHeight - 210) : 640;
+      if (width > 0) setBoardWidth(Math.min(640, width, viewportHeightLimit));
     };
     updateBoardWidth();
+    window.addEventListener('resize', updateBoardWidth);
     if (typeof window.ResizeObserver !== 'function') {
-      window.addEventListener('resize', updateBoardWidth);
       return () => window.removeEventListener('resize', updateBoardWidth);
     }
     const observer = new window.ResizeObserver(updateBoardWidth);
     observer.observe(container);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateBoardWidth);
+    };
   }, []);
 
   return (
@@ -380,11 +384,18 @@ function App() {
             Undo
           </button>
         </div>
+        {playerColor && (
+          <div className="match-pill">
+            <span>{mode === 'ai' ? `vs AI (${difficulty})` : 'Local 2-Player'}</span>
+            <span>·</span>
+            <span>{playerColor === 'w' ? 'Playing White' : 'Playing Black'}</span>
+          </div>
+        )}
       </div>
 
       <main className="game-layout">
-        <section className="board-panel" aria-label="Chess board">
-          <div className="chessboard-container" ref={boardContainerRef}>
+        <section className="board-panel" aria-label="Chess board" ref={boardContainerRef}>
+          <div className="chessboard-container">
             <Chessboard
               position={game.fen()}
               onPieceDrop={onDrop}
@@ -402,17 +413,6 @@ function App() {
                 (mode === 'local' ? piece.startsWith(game.turn()) : piece.startsWith(playerColor))
               }
             />
-            {!playerColor && (
-              <GameSetup
-                mode={setupMode}
-                difficulty={setupDifficulty}
-                playerName={playerName}
-                onPlayerNameChange={setPlayerName}
-                onModeChange={setSetupMode}
-                onDifficultyChange={setSetupDifficulty}
-                onStart={startGame}
-              />
-            )}
             {status.isGameOver && <GameOverModal status={status} onRestart={restartGame} />}
             {pendingPromotion && <PromotionPicker onChoose={choosePromotion} />}
           </div>
@@ -569,6 +569,18 @@ function App() {
           </section>
         </aside>
       </main>
+
+      {!playerColor && (
+        <GameSetup
+          mode={setupMode}
+          difficulty={setupDifficulty}
+          playerName={playerName}
+          onPlayerNameChange={setPlayerName}
+          onModeChange={setSetupMode}
+          onDifficultyChange={setSetupDifficulty}
+          onStart={startGame}
+        />
+      )}
 
       {selectedReplayGame && (
         <GameReplayModal
