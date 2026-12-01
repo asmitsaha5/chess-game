@@ -1,146 +1,183 @@
+<div align="center">
+
 # ♟️ Chess Game
 
-A modern chess web application built with React featuring an AI opponent (Minimax with Alpha-Beta pruning), Google Sign-In authentication, cloud match history, player analytics, and an interactive game replay viewer.
+**A modern, full-stack Chess web application built with React, `chess.js`, Express, and Firebase — featuring a multi-tier AI opponent, local 2-player mode, customizable board themes, live move scrubbing, cloud match history, and an interactive replay viewer.**
 
-## Production deployment
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-chess--game--as.vercel.app-2ea44f?style=for-the-badge&logo=vercel)](https://chess-game-as.vercel.app/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![chess.js](https://img.shields.io/badge/chess.js-0.13-b58863?style=for-the-badge)](https://github.com/jhlywa/chess.js)
+[![Express](https://img.shields.io/badge/Express-4.21-000000?style=for-the-badge&logo=express)](https://expressjs.com/)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Cloud Run](https://img.shields.io/badge/Google%20Cloud%20Run-Serverless-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://cloud.google.com/run)
 
-This is a standalone React chess game. Create React App builds the static site with `npm run build`; the generated `build` directory can be deployed to Vercel or another static host.
+👉 **[Play Live on Vercel →](https://chess-game-as.vercel.app/)**
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-chess--game--as.vercel.app-brightgreen?style=for-the-badge&logo=vercel)](https://chess-game-as.vercel.app/)
-[![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react)](https://react.dev/)
-[![chess.js](https://img.shields.io/badge/chess.js-0.13-lightgrey?style=for-the-badge)](https://github.com/jhlywa/chess.js)
-[![Deployed on Vercel](https://img.shields.io/badge/Deployed-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com/)
-
-👉 **[Play here](https://chess-game-as.vercel.app/)**
+</div>
 
 ---
 
-## 🌟 Key Features
+## ✨ Features
 
-- **AI Opponent:** Play against three difficulty tiers (Easy: random; Medium: greedy material; Hard: Minimax depth 2 with Alpha-Beta pruning).
-- **Authentication (Google & Guest):** One-click **Sign in with Google** via Firebase Auth or play anonymously with **Guest mode**.
-- **Personal Match History & Stats:** Tracks your games, wins, losses, draws, and win rate percentage.
-- **Move-by-Move Replay Viewer:** Review any past completed match on an interactive board with forward (`▶`), backward (`◀`), start (`|◀`), and end (`▶|`) controls.
-- **Zero-Cost Cloud Deployment:** Engineered for Google Cloud Free Tier using **Google Cloud Run** and **Cloud Firestore** ($0 idle cost).
-- **Dual-Mode Persistence:** Runs on **PostgreSQL** in local Docker Compose and seamlessly switches to **Cloud Firestore** in production.
+### 🎮 Gameplay & AI
+- **vs Computer (3 Difficulty Tiers):** Play as White or Black against **Easy** (random legal moves), **Medium** (greedy 1-ply tactical scoring), or **Hard** (Minimax search with Alpha-Beta pruning).
+- **vs Human (Local 2-Player):** Pass-and-play on the same device with selectable board orientation (White or Black at bottom).
+- **Complete Chess Rules:** Full move validation, castling, *en passant*, check/checkmate, stalemate, threefold repetition, insufficient material, and an interactive **Pawn Promotion Picker** (Queen, Rook, Bishop, Knight).
+- **Tactical Undo Limit:** Undo turns with a built-in **3-undo cap per match** (`3/3` counter badge).
+
+### 🎨 Modern UI & Board Controls
+- **Chess.com-Inspired Login & Setup Flow:** Clean entry modal to **Log In with Google** or **Play as Guest**, followed by a match setup dialog for display name, game mode, difficulty, and side selection.
+- **3 Customizable Board Themes:** Switch instantly between **Classic**, **Ocean**, and **Forest** palettes with visual swatches, legal-move dot/ring indicators, selected-square rings, and last-move highlighting.
+- **Live Move History Scrubbing:** Click any move chip in the move list or use `|◀`, `◀`, `▶`, and **Live** controls to inspect previous board states mid-game.
+- **Captured Pieces & Status Panel:** Live turn/check/outcome status card alongside captured piece tracking for both sides.
+
+### 🔐 Accounts, Analytics & Match Replay
+- **Google Sign-In & Guest Mode:** One-click Google authentication via Firebase Auth (popup with automatic redirect fallback) or instant Guest sessions (Firebase Anonymous Auth with offline local fallback). Guests can upgrade to a Google account directly from the account menu.
+- **Account Popover & Player Stats:** Top-right account menu displaying your profile, **Played / Won / Lost / Win %** statistics, and tabbed **My Matches** (with Win/Loss/Draw badges) and **Recent** public games.
+- **Dual Local + Cloud Persistence:** Completed matches automatically save to browser `localStorage` (up to 30 recent games) for offline/guest play and sync to the backend API when connected.
+- **Interactive Replay Viewer:** Open any completed match in a dedicated replay modal with `|◀`, `◀`, `▶`, `▶|` buttons and keyboard navigation (`←`, `→`, `Esc`).
 
 ---
 
 ## 🧠 How the AI Works
 
-The computer opponent uses a different strategy per difficulty level:
+Each AI difficulty level uses a distinct move-selection strategy in [`frontend/src/game/ai.js`](frontend/src/game/ai.js):
 
 | Level | Strategy |
 |---|---|
-| **Easy** | Random legal move |
-| **Medium** | Greedy 1-ply — prioritises captures, checks, and promotions by static piece value |
-| **Hard** | Minimax (depth 2) with Alpha-Beta pruning — minimises opponent's best response while maximising its own |
+| **Easy** | Picks a random legal move |
+| **Medium** | Greedy 1-ply evaluation — scores captures, pawn promotions, checks (`+45`), and immediate checkmate (`100,000`) |
+| **Hard** | Minimax with Alpha-Beta pruning (`HARD_DEPTH = 2` search over candidate moves) — minimizes the opponent's best reply while maximizing its own evaluation |
 
-Position evaluation is material-based: Pawn (100), Knight (320), Bishop (330), Rook (500), Queen (900), Checkmate (±100,000), Draw (0).
+**Static Position Evaluation:**
+- **Pawn:** `100` · **Knight:** `320` · **Bishop:** `330` · **Rook:** `500` · **Queen:** `900`
+- **Checkmate:** `±100,000` · **Draw / Stalemate / Insufficient Material:** `0`
 
 ---
 
 ## 🛠️ Tech Stack
 
-| Component | Technology | Role |
+| Layer | Technologies | Purpose |
 |---|---|---|
-| Frontend | React 18, `chess.js`, `react-chessboard` | Interactive board, game rules, animations |
-| Authentication | Firebase Auth / Google Identity Platform | Google Sign-In, Guest login, JWT token issuance |
-| Backend API | Express.js, `firebase-admin` | Token verification, match persistence, stats aggregation |
-| Database | Cloud Firestore (Prod) / PostgreSQL (Local) | Zero-cost serverless document store / Relational DB |
-| Cloud Hosting | Google Cloud Run | Serverless container scaling to 0 when idle |
+| **Frontend** | React 18, `chess.js`, `react-chessboard` | Interactive board, game logic, AI, themes, replay UI |
+| **Authentication** | Firebase Auth (`firebase`) | Google Sign-In, Anonymous Guest Auth, ID tokens |
+| **Backend API** | Node.js, Express 4, `firebase-admin` | Token verification, match persistence, player stats |
+| **Database** | Cloud Firestore (Prod) / PostgreSQL 16 (Local) | Serverless document store or relational DB via `pg` |
+| **Infrastructure** | Vercel, Google Cloud Run, Docker, Nginx | Static CDN hosting, auto-scaling API, local containers |
 
 ---
 
 ## 📡 API Endpoints
 
-| Method | Route | Auth | Purpose |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | None | Service & database health check |
-| `GET` | `/api/games?limit=10` | None | Public recent completed games |
-| `GET` | `/api/games/:id` | None | Single game notation and result for replay |
-| `GET` | `/api/me/games?limit=20` | Bearer Token | Authenticated player's personal match list |
-| `GET` | `/api/me/stats` | Bearer Token | Authenticated player's win/loss/draw record |
-| `POST` | `/api/games` | Optional | Save completed game (attaches to account if logged in) |
+| `GET` | `/api/health` | None | Service and active database (`firestore` or `postgres`) health check |
+| `GET` | `/api/games?limit=10` | None | Fetch recent public completed matches (`1–50`) |
+| `GET` | `/api/games/:id` | None | Fetch a single match by ID (PGN, players, result) for replay |
+| `GET` | `/api/me/games?limit=20` | Bearer Token | Fetch the authenticated user's match history (`1–50`) |
+| `GET` | `/api/me/stats` | Bearer Token | Fetch the authenticated user's games played, wins, losses, draws, and win rate |
+| `POST` | `/api/games` | Optional Bearer | Save a completed match (attaches to user profile & updates stats if signed in) |
 
 ---
 
 ## 📁 Project Structure
 
-```
+```text
 chess-game/
-├── backend/                  # Express REST API + Firestore/PostgreSQL
+├── backend/
 │   ├── src/
-│   │   ├── auth.js           # Firebase Auth token verification
-│   │   ├── db.js             # Legacy adapter
-│   │   ├── server.js         # API routes and CORS config
-│   │   └── store.js          # Firestore & PostgreSQL persistence
-│   ├── Dockerfile            # Cloud Run / Compose backend image
+│   │   ├── auth.js                 # Firebase Admin JWT verification & middleware
+│   │   ├── db.js                   # Legacy DB helper
+│   │   ├── server.js               # Express API routes & CORS configuration
+│   │   └── store.js                # Dual-mode Cloud Firestore / PostgreSQL persistence
+│   ├── Dockerfile                  # Production backend image (Cloud Run / Compose)
 │   ├── package.json
 │   └── .env.example
-├── frontend/                 # React 18 single-page application
-│   ├── public/               # HTML template & icons
+├── frontend/
+│   ├── public/                     # HTML entry point & static assets
 │   ├── src/
-│   │   ├── api/games.js      # Backend client with Bearer auth
-│   │   ├── components/       # Board, AuthBar, GameReplayModal, etc.
-│   │   ├── game/             # chess.js rules, minimax AI, styles
-│   │   ├── firebase.js       # Firebase Client SDK configuration
-│   │   └── styles/           # UI stylesheets
-│   ├── Dockerfile            # Nginx production frontend container
-│   ├── nginx.conf            # Reverse proxy & static routing
+│   │   ├── api/games.js            # REST client with Firebase Bearer token injection
+│   │   ├── assets/logo.png         # App brand mark
+│   │   ├── components/
+│   │   │   ├── App.js              # Main game loop, board state, live scrubbing & persistence
+│   │   │   ├── AuthBar.js          # Account popover with stats & My Matches / Recent tabs
+│   │   │   ├── GameOverModal.js    # End-of-game summary & Play Again modal
+│   │   │   ├── GameReplayModal.js  # Move-by-move PGN replay modal with keyboard shortcuts
+│   │   │   ├── GameSetup.js        # Display name, mode, difficulty & color selection dialog
+│   │   │   ├── LoginScreen.js      # Google Sign-In & Guest entry screen
+│   │   │   └── PromotionPicker.js  # Pawn promotion piece selector
+│   │   ├── game/
+│   │   │   ├── ai.js               # Easy, Medium, and Hard (Minimax + Alpha-Beta) AI
+│   │   │   ├── boardStyles.js      # Classic, Ocean, and Forest themes + square highlights
+│   │   │   └── chessUtils.js       # Status calculation, captured pieces & move-pair helpers
+│   │   ├── styles/                 # App & base CSS stylesheets
+│   │   ├── App.test.js             # React Testing Library component & flow tests
+│   │   └── firebase.js             # Firebase Client SDK setup (Google & Guest auth)
+│   ├── Dockerfile                  # Multi-stage Nginx production image
+│   ├── nginx.conf                  # Reverse proxy (/api -> backend) & SPA fallback
 │   ├── package.json
 │   └── .env.example
-├── docker-compose.yml        # Local full-stack setup (Web + API + DB)
-├── vercel.json               # Vercel deployment root configuration
-└── .gitignore                # Ignoring node_modules and .env files
+├── docker-compose.yml              # Local full-stack stack (PostgreSQL + API + Nginx Web)
+└── vercel.json                     # Vercel frontend build & output configuration
 ```
 
 ---
 
 ## 🚀 Run Locally
 
-### Frontend Only (Development)
+### Option 1: Frontend Only (Instant Start)
+No backend or Firebase setup is required to play — Guest mode, AI, local 2-player, themes, and `localStorage` match history all work out of the box.
+
 ```bash
 git clone https://github.com/asmitsaha5/chess-game.git
 cd chess-game/frontend
 npm install
 npm start
 ```
+Open [http://localhost:3000](http://localhost:3000).
 
-### Full-Stack with Docker Compose (Local API + PostgreSQL)
+To run the frontend unit tests:
+```bash
+cd frontend
+npm test
+```
+
+### Option 2: Full-Stack with Docker Compose (Web + API + PostgreSQL)
+Runs Nginx + React on port `8080`, the Express API on port `5000`, and PostgreSQL 16 with persistent volume storage (`postgres_data`):
+
 ```bash
 docker compose up --build
 ```
-Open [http://localhost:8080](http://localhost:8080). PostgreSQL data is persisted in the `postgres_data` Docker volume.
+Open [http://localhost:8080](http://localhost:8080).
+
+### Environment Variables
+Copy the example files before connecting Firebase or custom backends:
+- Frontend: [`frontend/.env.example`](frontend/.env.example) (`REACT_APP_API_URL`, `REACT_APP_FIREBASE_*`)
+- Backend: [`backend/.env.example`](backend/.env.example) (`PORT`, `CORS_ORIGIN`, `USE_FIRESTORE`, `FIREBASE_PROJECT_ID`, or PostgreSQL `PG*` / `DATABASE_URL`)
 
 ---
 
-## ☁️ Zero-Cost Google Cloud Deployment Guide
+## ☁️ Zero-Cost Cloud Deployment Guide
 
-This setup stays 100% within the **Google Cloud Always Free Tier** (Cloud Run 2M requests/month free, Cloud Firestore 1 GB storage + 50k reads/day free, Firebase Auth 50k active users free).
+This architecture runs within the **Google Cloud Always Free Tier** (Cloud Run, Cloud Firestore, Firebase Auth) paired with **Vercel** for the frontend.
 
-### Step 1: Create a Firebase & Google Cloud Project
-1. Go to [Firebase Console](https://console.firebase.google.com/) and create a new project (e.g. `chess-game-prod`).
-2. Go to **Authentication** > **Sign-in method**:
-   - Enable **Google**.
-   - Enable **Anonymous** (for Guest mode).
-3. Go to **Firestore Database** > **Create database**:
-   - Start in **Production mode**.
-   - Choose a region (e.g. `us-central1`).
-4. In **Project Settings** > **General** > **Your apps**, click the web icon (`</>`) to register your web app and copy your Firebase config keys.
+### 1. Configure Firebase & Google Cloud
+1. Create a project in the [Firebase Console](https://console.firebase.google.com/).
+2. Navigate to **Authentication → Sign-in method** and enable **Google** (and optionally **Anonymous** for Firebase-backed Guest sessions).
+3. Navigate to **Firestore Database → Create database**, start in **Production mode**, and pick a region (e.g., `us-central1`).
+4. Under **Project Settings → General → Your apps**, register a Web App (`</>`) and save the `REACT_APP_FIREBASE_*` config values.
 
-### Step 2: Deploy Backend to Google Cloud Run
-From the `backend/` directory:
+### 2. Deploy Backend to Google Cloud Run
+From the repository root:
 
 ```bash
-# Authenticate with gcloud
 gcloud auth login
 gcloud config set project YOUR_PROJECT_ID
 
-# Build and submit the backend container to Google Artifact Registry
+# Build & push the backend container image
 gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/chess-api ./backend
 
-# Deploy to Cloud Run (scales to 0, zero cost when idle)
+# Deploy to Cloud Run (scales to 0 when idle)
 gcloud run deploy chess-api \
   --image gcr.io/YOUR_PROJECT_ID/chess-api \
   --platform managed \
@@ -148,20 +185,21 @@ gcloud run deploy chess-api \
   --allow-unauthenticated \
   --set-env-vars USE_FIRESTORE=true,FIREBASE_PROJECT_ID=YOUR_PROJECT_ID,CORS_ORIGIN=https://YOUR_FRONTEND_DOMAIN
 ```
-Copy the generated Cloud Run service URL (e.g. `https://chess-api-xyz-uc.a.run.app`).
+Copy the resulting Cloud Run service URL (e.g., `https://chess-api-xyz-uc.a.run.app`).
 
-### Step 3: Deploy Frontend (Vercel or Firebase Hosting)
-In your frontend environment variables (on Vercel or in `.env.production`):
+### 3. Deploy Frontend on Vercel
+Set these environment variables in your Vercel project settings (and add your Vercel domain to **Firebase Authentication → Settings → Authorized domains**):
+
 ```env
 REACT_APP_API_URL=https://chess-api-xyz-uc.a.run.app
-REACT_APP_FIREBASE_API_KEY=AIzaSy...
+REACT_APP_FIREBASE_API_KEY=...
 REACT_APP_FIREBASE_AUTH_DOMAIN=YOUR_PROJECT_ID.firebaseapp.com
 REACT_APP_FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
 REACT_APP_FIREBASE_STORAGE_BUCKET=YOUR_PROJECT_ID.appspot.com
 REACT_APP_FIREBASE_MESSAGING_SENDER_ID=...
-REACT_APP_FIREBASE_APP_ID=1:...
+REACT_APP_FIREBASE_APP_ID=...
 ```
-Trigger your frontend deployment (e.g. `git push` on Vercel or `firebase deploy --only hosting`).
+[`vercel.json`](vercel.json) is preconfigured to install and build `frontend/` into `frontend/build`.
 
 ---
 
