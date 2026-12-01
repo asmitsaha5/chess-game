@@ -5,7 +5,7 @@ const PROMOTION_OPTIONS = [
   { piece: 'n', label: 'Knight' },
 ];
 
-export default function PromotionPicker({ onChoose }) {
+export default function PromotionPicker({ onChoose, onCancel }) {
   return (
     <div className="promotion-backdrop">
       <div className="promotion-picker" role="dialog" aria-label="Choose promotion piece">
@@ -17,6 +17,11 @@ export default function PromotionPicker({ onChoose }) {
             </button>
           ))}
         </div>
+        {onCancel && (
+          <button type="button" className="promotion-cancel" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );

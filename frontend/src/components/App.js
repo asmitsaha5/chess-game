@@ -1,5 +1,5 @@
 import '../styles/App.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import logo from '../assets/logo.png';
@@ -15,18 +15,62 @@ import {
   isPromotionMove,
 } from '../game/chessUtils';
 import { fetchRecentGames, fetchMyGames, fetchMyStats, saveGame } from '../api/games';
-import { subscribeToAuth, loginWithGoogle, loginAsGuest, logoutUser } from '../firebase';
+import { subscribeToAuth, loginWithGoogle, loginAsGuest, logoutUser, isFirebaseConfigured } from '../firebase';
 import GameOverModal from './GameOverModal';
 import GameSetup from './GameSetup';
+import LoginScreen from './LoginScreen';
 import PromotionPicker from './PromotionPicker';
 import AuthBar from './AuthBar';
 import GameReplayModal from './GameReplayModal';
 
+const MAX_UNDOS_PER_MATCH = 3;
+const LOCAL_HISTORY_KEY = 'chess-local-match-history';
 const PIECE_NAMES = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen' };
 const PIECE_SYMBOLS = {
   white: { p: '♙', n: '♘', b: '♗', r: '♖', q: '♕' },
   black: { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' },
 };
+
+function readLocalGames() {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_err) {
+    return [];
+  }
+}
+
+function writeLocalGames(games) {
+  try {
+    window.localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(games.slice(0, 30)));
+  } catch (_err) {
+    // Ignore storage quota errors
+  }
+}
+
+function calculateOutcome(playerColor, result) {
+  if (!playerColor || !['w', 'b'].includes(playerColor)) return null;
+  if (result === '1/2-1/2') return 'draw';
+  if ((playerColor === 'w' && result === '1-0') || (playerColor === 'b' && result === '0-1')) {
+    return 'win';
+  }
+  return 'loss';
+}
+
+function computeStatsFromGames(games) {
+  const gamesPlayed = games.length;
+  const wins = games.filter((g) => g.outcome === 'win').length;
+  const losses = games.filter((g) => g.outcome === 'loss').length;
+  const draws = games.filter((g) => g.outcome === 'draw').length;
+  return {
+    gamesPlayed,
+    wins,
+    losses,
+    draws,
+    winRate: gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0,
+  };
+}
 
 function CapturedGroup({ title, color, pieces }) {
   return (
@@ -63,42 +107,79 @@ function App() {
   const [setupMode, setSetupMode] = useState('ai');
   const [playerColor, setPlayerColor] = useState(null);
   const [playerName, setPlayerName] = useState(() => window.localStorage.getItem('chess-player-name') || 'Player');
+  const [undosRemaining, setUndosRemaining] = useState(MAX_UNDOS_PER_MATCH);
+  const [viewMoveIndex, setViewMoveIndex] = useState(null);
 
   // Auth & Match History states
   const [user, setUser] = useState(null);
+  const [guestSession, setGuestSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [historyTab, setHistoryTab] = useState('my');
+  const [showLoginModal, setShowLoginModal] = useState(false);
   const [recentGames, setRecentGames] = useState([]);
   const [myGames, setMyGames] = useState([]);
   const [myStats, setMyStats] = useState(null);
+  const [localGames, setLocalGames] = useState(() => readLocalGames());
   const [archiveStatus, setArchiveStatus] = useState('loading');
   const [selectedReplayGame, setSelectedReplayGame] = useState(null);
 
-  const [boardWidth, setBoardWidth] = useState(600);
+  const [boardWidth, setBoardWidth] = useState(560);
   const computerMoveTimeout = useRef(null);
   const boardContainerRef = useRef(null);
+  const moveListRef = useRef(null);
   const savedPgnRef = useRef(null);
 
+  const activeAccount = user || guestSession;
   const computerColor = mode === 'ai' && playerColor ? (playerColor === 'w' ? 'b' : 'w') : null;
   const status = getGameStatus(game, isThinking, playerColor, mode);
   const moveHistory = game.history();
   const movePairs = getMovePairs(moveHistory);
   const capturedPieces = getCapturedPieces(game);
   const boardTheme = BOARD_THEMES[boardThemeKey];
-  const legalMoves = selectedSquare ? getLegalMoves(game, selectedSquare) : [];
+
+  const isPreviewing = viewMoveIndex !== null && viewMoveIndex < moveHistory.length;
+  const activePly = viewMoveIndex !== null ? viewMoveIndex : moveHistory.length;
+
+  const { displayedFen, displayedLastMove } = useMemo(() => {
+    if (viewMoveIndex === null || viewMoveIndex >= moveHistory.length) {
+      return { displayedFen: game.fen(), displayedLastMove: lastMove };
+    }
+    const replay = new Chess();
+    let moveObj = null;
+    for (let i = 0; i < viewMoveIndex; i += 1) {
+      if (moveHistory[i]) {
+        moveObj = replay.move(moveHistory[i]);
+      }
+    }
+    return {
+      displayedFen: replay.fen(),
+      displayedLastMove: moveObj ? { from: moveObj.from, to: moveObj.to } : null,
+    };
+  }, [game, lastMove, moveHistory, viewMoveIndex]);
+
+  const legalMoves = !isPreviewing && selectedSquare ? getLegalMoves(game, selectedSquare) : [];
   const customSquareStyles = {
-    ...getLastMoveStyles(lastMove, boardTheme),
-    ...(selectedSquare ? getHighlightStyles(selectedSquare, legalMoves, boardTheme) : {}),
+    ...getLastMoveStyles(displayedLastMove, boardTheme),
+    ...(!isPreviewing && selectedSquare ? getHighlightStyles(selectedSquare, legalMoves, boardTheme) : {}),
   };
-  const canUndo = moveHistory.length > 0 || pendingPromotion !== null;
+
+  const minMovesToUndo = mode === 'ai' && playerColor === 'b' ? 2 : 1;
+  const canUndo =
+    Boolean(playerColor) &&
+    !status.isGameOver &&
+    undosRemaining > 0 &&
+    moveHistory.length >= minMovesToUndo;
 
   // Subscribe to Firebase Auth
   useEffect(() => {
     const unsubscribe = subscribeToAuth((currentUser) => {
       setUser(currentUser);
       setAuthLoading(false);
-      if (currentUser?.displayName) {
-        setPlayerName(currentUser.displayName);
+      if (currentUser) {
+        setGuestSession(null);
+        setShowLoginModal(false);
+        if (currentUser.displayName) {
+          setPlayerName(currentUser.displayName);
+        }
       }
     });
     return unsubscribe;
@@ -142,6 +223,13 @@ function App() {
     loadMyData();
   }, [loadMyData]);
 
+  // Auto-scroll move history to latest move when live
+  useEffect(() => {
+    if (moveListRef.current && viewMoveIndex === null) {
+      moveListRef.current.scrollTop = moveListRef.current.scrollHeight;
+    }
+  }, [moveHistory.length, viewMoveIndex]);
+
   const clearComputerMove = useCallback(() => {
     if (computerMoveTimeout.current) {
       clearTimeout(computerMoveTimeout.current);
@@ -173,13 +261,23 @@ function App() {
     setGame(nextGame);
     setLastMove({ from: move.from, to: move.to });
     setSelectedSquare(null);
+    setViewMoveIndex(null);
     if (mode === 'ai' && !nextGame.game_over()) scheduleComputerMove();
     return true;
   };
 
   function onDrop(source, target) {
     const isPlayersTurn = mode === 'local' || game.turn() === playerColor;
-    if (!playerColor || status.isGameOver || isThinking || pendingPromotion || !isPlayersTurn) return false;
+    if (
+      !playerColor ||
+      status.isGameOver ||
+      isThinking ||
+      pendingPromotion ||
+      isPreviewing ||
+      !isPlayersTurn
+    ) {
+      return false;
+    }
     if (isPromotionMove(game, source, target, game.turn())) {
       setPendingPromotion({ source, target });
       setSelectedSquare(null);
@@ -196,17 +294,22 @@ function App() {
   }
 
   function undoTurn() {
+    if (!canUndo) return;
     clearComputerMove();
     setIsThinking(false);
     setPendingPromotion(null);
     setSelectedSquare(null);
+    setViewMoveIndex(null);
     setGame((currentGame) => {
       const nextGame = cloneGame(currentGame);
       const movesToUndo = mode === 'ai' && nextGame.turn() === playerColor ? 2 : 1;
-      for (let index = 0; index < movesToUndo; index += 1) if (!nextGame.undo()) break;
+      for (let index = 0; index < movesToUndo; index += 1) {
+        if (!nextGame.undo()) break;
+      }
       setLastMove(getLastMoveFromHistory(nextGame));
       return nextGame;
     });
+    setUndosRemaining((prev) => Math.max(0, prev - 1));
   }
 
   const restartGame = useCallback(() => {
@@ -217,25 +320,65 @@ function App() {
     setPendingPromotion(null);
     setSelectedSquare(null);
     setLastMove(null);
+    setViewMoveIndex(null);
+    setUndosRemaining(MAX_UNDOS_PER_MATCH);
     setPlayerColor(null);
     setSetupDifficulty(difficulty);
     setSetupMode(mode);
   }, [clearComputerMove, difficulty, mode]);
 
-  const startGame = useCallback((color) => {
-    clearComputerMove();
-    savedPgnRef.current = null;
-    setMode(setupMode);
-    setPlayerColor(color);
-    if (setupMode === 'ai') setDifficulty(setupDifficulty);
-    setGame(new Chess());
-    setIsThinking(false);
-    setPendingPromotion(null);
-    setSelectedSquare(null);
-    setLastMove(null);
-  }, [clearComputerMove, setupDifficulty, setupMode]);
+  const startGame = useCallback(
+    (color) => {
+      clearComputerMove();
+      savedPgnRef.current = null;
+      setMode(setupMode);
+      setPlayerColor(color);
+      if (setupMode === 'ai') setDifficulty(setupDifficulty);
+      setGame(new Chess());
+      setIsThinking(false);
+      setPendingPromotion(null);
+      setSelectedSquare(null);
+      setLastMove(null);
+      setViewMoveIndex(null);
+      setUndosRemaining(MAX_UNDOS_PER_MATCH);
+    },
+    [clearComputerMove, setupDifficulty, setupMode]
+  );
+
+  const handlePlayAsGuest = useCallback(async () => {
+    const fallbackName = playerName.trim() || 'Guest';
+    if (isFirebaseConfigured) {
+      try {
+        await loginAsGuest();
+        setShowLoginModal(false);
+        return;
+      } catch (_err) {
+        // Fallback to local guest session if anonymous auth is disabled
+      }
+    }
+    setGuestSession({
+      uid: null,
+      displayName: fallbackName,
+      isAnonymous: true,
+      isLocalGuest: true,
+    });
+    setShowLoginModal(false);
+  }, [playerName]);
+
+  const handleLogout = useCallback(async () => {
+    setGuestSession(null);
+    if (user) {
+      await logoutUser().catch(() => {});
+    }
+    restartGame();
+    setShowLoginModal(false);
+  }, [restartGame, user]);
 
   function handleSquareClick(square) {
+    if (isPreviewing) {
+      setViewMoveIndex(null);
+      return;
+    }
     const isPlayersTurn = mode === 'local' || game.turn() === playerColor;
     if (!playerColor || status.isGameOver || isThinking || pendingPromotion || !isPlayersTurn) return;
     const clickedPiece = game.get(square);
@@ -251,11 +394,18 @@ function App() {
 
   useEffect(() => {
     const handleKeyPress = (event) => {
-      if (event.key === 'Enter') restartGame();
+      if (
+        event.key === 'Enter' &&
+        status.isGameOver &&
+        event.target?.tagName !== 'INPUT' &&
+        event.target?.tagName !== 'TEXTAREA'
+      ) {
+        restartGame();
+      }
     };
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [restartGame]);
+  }, [restartGame, status.isGameOver]);
 
   useEffect(() => clearComputerMove, [clearComputerMove]);
 
@@ -263,7 +413,7 @@ function App() {
     window.localStorage.setItem('chess-player-name', playerName);
   }, [playerName]);
 
-  // Save game on game over
+  // Save game on game over (both local history & cloud API)
   useEffect(() => {
     const history = game.history();
     if (!playerColor || !status.isGameOver || history.length === 0) return;
@@ -276,6 +426,27 @@ function App() {
     const whitePlayer = mode === 'ai' ? (playerColor === 'w' ? humanName : aiName) : 'White';
     const blackPlayer = mode === 'ai' ? (playerColor === 'b' ? humanName : aiName) : 'Black';
     const result = game.in_checkmate() ? (game.turn() === 'w' ? '0-1' : '1-0') : '1/2-1/2';
+    const outcome = calculateOutcome(playerColor, result);
+
+    const localRecord = {
+      id: `local-${Date.now()}`,
+      whitePlayer,
+      blackPlayer,
+      playerColor,
+      mode,
+      difficulty: mode === 'ai' ? difficulty : null,
+      result,
+      outcome,
+      pgn,
+      finalFen: game.fen(),
+      createdAt: new Date().toISOString(),
+    };
+
+    setLocalGames((prev) => {
+      const next = [localRecord, ...prev].slice(0, 30);
+      writeLocalGames(next);
+      return next;
+    });
 
     saveGame({
       whitePlayer,
@@ -316,8 +487,9 @@ function App() {
     if (!container) return undefined;
     const updateBoardWidth = () => {
       const width = Math.floor(container.clientWidth);
-      const viewportHeightLimit = window.innerWidth > 900 ? Math.max(400, window.innerHeight - 210) : 640;
-      if (width > 0) setBoardWidth(Math.min(640, width, viewportHeightLimit));
+      const viewportHeightLimit =
+        window.innerWidth > 900 ? Math.max(320, window.innerHeight - 170) : 640;
+      if (width > 0) setBoardWidth(Math.min(620, width, viewportHeightLimit));
     };
     updateBoardWidth();
     window.addEventListener('resize', updateBoardWidth);
@@ -332,6 +504,15 @@ function App() {
     };
   }, []);
 
+  const displayedMyGames = user && myGames.length > 0 ? myGames : localGames;
+  const displayedMyStats =
+    user && myStats && myStats.gamesPlayed > 0
+      ? myStats
+      : computeStatsFromGames(displayedMyGames);
+
+  const shouldShowLogin = (!authLoading && !activeAccount) || showLoginModal;
+  const shouldShowSetup = !authLoading && activeAccount && !playerColor && !showLoginModal;
+
   return (
     <div className="app">
       <header className="header">
@@ -339,39 +520,48 @@ function App() {
           <img src={logo} alt="Chess Logo" className="game-image" />
           <div className="game-info">
             <h1>A chess game</h1>
-            <span className="game-info-sub">Strategy · AI · Multiplayer</span>
+            <span className="game-info-sub">Strategy · AI · Match History</span>
           </div>
         </div>
 
-        <AuthBar
-          user={user}
-          loading={authLoading}
-          onLoginGoogle={loginWithGoogle}
-          onLoginGuest={loginAsGuest}
-          onLogout={logoutUser}
-        />
-
-        <div className="theme-picker">
-          <span className="label">Board theme</span>
-          <div className="theme-options">
-            {Object.entries(BOARD_THEMES).map(([key, theme]) => (
-              <button
-                key={key}
-                type="button"
-                className={key === boardThemeKey ? 'theme-option active' : 'theme-option'}
-                onClick={() => setBoardThemeKey(key)}
-                aria-label={theme.name}
-                aria-pressed={key === boardThemeKey}
-              >
-                <span
-                  className="theme-swatch"
-                  style={{ background: `linear-gradient(135deg, ${theme.light} 50%, ${theme.dark} 50%)` }}
-                  aria-hidden="true"
-                />
-                {theme.name}
-              </button>
-            ))}
+        <div className="header-right">
+          <div className="theme-picker">
+            <span className="label">Board colors</span>
+            <div className="theme-options">
+              {Object.entries(BOARD_THEMES).map(([key, theme]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={key === boardThemeKey ? 'theme-option active' : 'theme-option'}
+                  onClick={() => setBoardThemeKey(key)}
+                  aria-label={theme.name}
+                  aria-pressed={key === boardThemeKey}
+                  title={`${theme.name} board theme`}
+                >
+                  <span
+                    className="theme-swatch"
+                    style={{ background: `linear-gradient(135deg, ${theme.light} 50%, ${theme.dark} 50%)` }}
+                    aria-hidden="true"
+                  />
+                  {theme.name}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <AuthBar
+            account={activeAccount}
+            playerName={playerName}
+            loading={authLoading}
+            myGames={displayedMyGames}
+            myStats={displayedMyStats}
+            recentGames={recentGames}
+            archiveStatus={archiveStatus}
+            onLoginGoogle={loginWithGoogle}
+            onOpenLogin={() => setShowLoginModal(true)}
+            onLogout={handleLogout}
+            onSelectReplayGame={setSelectedReplayGame}
+          />
         </div>
       </header>
 
@@ -380,8 +570,21 @@ function App() {
           <button type="button" className="restart-button" onClick={restartGame}>
             Restart
           </button>
-          <button type="button" className="undo-button" onClick={undoTurn} disabled={!canUndo}>
-            Undo
+          <button
+            type="button"
+            className="undo-button"
+            onClick={undoTurn}
+            disabled={!canUndo}
+            title={
+              undosRemaining === 0
+                ? 'No undo moves remaining in this match'
+                : `Undo last move (${undosRemaining} remaining)`
+            }
+          >
+            <span>Undo</span>
+            <span className={`undo-badge ${undosRemaining === 0 ? 'empty' : ''}`}>
+              {undosRemaining}/{MAX_UNDOS_PER_MATCH}
+            </span>
           </button>
         </div>
         {playerColor && (
@@ -397,7 +600,7 @@ function App() {
         <section className="board-panel" aria-label="Chess board" ref={boardContainerRef}>
           <div className="chessboard-container">
             <Chessboard
-              position={game.fen()}
+              position={displayedFen}
               onPieceDrop={onDrop}
               onSquareClick={handleSquareClick}
               boardWidth={boardWidth}
@@ -410,11 +613,19 @@ function App() {
                 !isThinking &&
                 !status.isGameOver &&
                 !pendingPromotion &&
+                !isPreviewing &&
                 (mode === 'local' ? piece.startsWith(game.turn()) : piece.startsWith(playerColor))
               }
             />
-            {status.isGameOver && <GameOverModal status={status} onRestart={restartGame} />}
-            {pendingPromotion && <PromotionPicker onChoose={choosePromotion} />}
+            {status.isGameOver && !isPreviewing && (
+              <GameOverModal status={status} onRestart={restartGame} />
+            )}
+            {pendingPromotion && (
+              <PromotionPicker
+                onChoose={choosePromotion}
+                onCancel={() => setPendingPromotion(null)}
+              />
+            )}
           </div>
         </section>
 
@@ -434,144 +645,113 @@ function App() {
           </div>
 
           <div className="move-history">
-            <span className="label">Move history</span>
-            {movePairs.length ? (
-              <ol>
-                {movePairs.map((pair) => (
-                  <li key={pair.turn}>
-                    <span>{pair.turn}.</span>
-                    <strong>{pair.white}</strong>
-                    <strong>{pair.black}</strong>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>No moves yet</p>
-            )}
-          </div>
-
-          <section className="saved-games" aria-label="Saved games">
-            <div className="saved-games-header">
-              <span className="label">Match History</span>
-              <div className="saved-games-tabs">
-                <button
-                  type="button"
-                  className={historyTab === 'my' ? 'tab-btn active' : 'tab-btn'}
-                  onClick={() => setHistoryTab('my')}
-                >
-                  My Matches
-                </button>
-                <button
-                  type="button"
-                  className={historyTab === 'recent' ? 'tab-btn active' : 'tab-btn'}
-                  onClick={() => setHistoryTab('recent')}
-                >
-                  Recent
-                </button>
+            <div className="move-history-header">
+              <div className="move-history-title-group">
+                <span className="label">Move history</span>
+                <span className="move-count-badge">{moveHistory.length}</span>
               </div>
+
+              {moveHistory.length > 0 && (
+                <div className="move-nav-controls" aria-label="Move history navigation">
+                  <button
+                    type="button"
+                    className="move-nav-btn"
+                    onClick={() => setViewMoveIndex(0)}
+                    disabled={activePly === 0}
+                    title="Start position"
+                    aria-label="Go to start position"
+                  >
+                    |◀
+                  </button>
+                  <button
+                    type="button"
+                    className="move-nav-btn"
+                    onClick={() => setViewMoveIndex(Math.max(0, activePly - 1))}
+                    disabled={activePly === 0}
+                    title="Previous move"
+                    aria-label="Previous move"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    className="move-nav-btn"
+                    onClick={() => {
+                      const nextPly = activePly + 1;
+                      setViewMoveIndex(nextPly >= moveHistory.length ? null : nextPly);
+                    }}
+                    disabled={!isPreviewing}
+                    title="Next move"
+                    aria-label="Next move"
+                  >
+                    ▶
+                  </button>
+                  {isPreviewing && (
+                    <button
+                      type="button"
+                      className="move-nav-btn live-btn"
+                      onClick={() => setViewMoveIndex(null)}
+                      title="Return to live board"
+                    >
+                      Live
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            {historyTab === 'my' && (
-              <>
-                {user ? (
-                  <>
-                    {myStats && (
-                      <div className="stats-card-mini">
-                        <div className="stats-item">
-                          <span>Played</span>
-                          <strong>{myStats.gamesPlayed || 0}</strong>
-                        </div>
-                        <div className="stats-item">
-                          <span>Won</span>
-                          <strong>{myStats.wins || 0}</strong>
-                        </div>
-                        <div className="stats-item">
-                          <span>Lost</span>
-                          <strong>{myStats.losses || 0}</strong>
-                        </div>
-                        <div className="stats-item">
-                          <span>Win %</span>
-                          <strong>{myStats.winRate || 0}%</strong>
-                        </div>
-                      </div>
-                    )}
-
-                    {myGames.length ? (
-                      <ol>
-                        {myGames.map((savedGame) => (
-                          <li key={savedGame.id}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              {savedGame.outcome && (
-                                <span className={`outcome-tag ${savedGame.outcome}`}>
-                                  {savedGame.outcome}
-                                </span>
-                              )}
-                              <strong>vs {savedGame.playerColor === 'w' ? savedGame.blackPlayer : savedGame.whitePlayer}</strong>
-                            </div>
-                            <button
-                              type="button"
-                              className="replay-btn"
-                              onClick={() => setSelectedReplayGame(savedGame)}
-                            >
-                              Replay
-                            </button>
-                            <small>
-                              {savedGame.result} · {savedGame.mode === 'ai' ? `AI (${savedGame.difficulty})` : 'Local'} ·{' '}
-                              {new Date(savedGame.createdAt).toLocaleDateString()}
-                            </small>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p>No completed games yet. Finish a game to see it here!</p>
-                    )}
-                  </>
-                ) : (
-                  <p>Sign in with Google or Guest mode above to track your personal match record and stats.</p>
-                )}
-              </>
+            {movePairs.length ? (
+              <ol ref={moveListRef}>
+                {movePairs.map((pair, pairIdx) => {
+                  const whitePly = pairIdx * 2 + 1;
+                  const blackPly = pairIdx * 2 + 2;
+                  return (
+                    <li key={pair.turn}>
+                      <span className="move-turn-num">{pair.turn}.</span>
+                      <button
+                        type="button"
+                        className={`move-chip ${activePly === whitePly ? 'active' : ''}`}
+                        onClick={() =>
+                          setViewMoveIndex(whitePly === moveHistory.length ? null : whitePly)
+                        }
+                      >
+                        {pair.white}
+                      </button>
+                      {pair.black ? (
+                        <button
+                          type="button"
+                          className={`move-chip ${activePly === blackPly ? 'active' : ''}`}
+                          onClick={() =>
+                            setViewMoveIndex(blackPly === moveHistory.length ? null : blackPly)
+                          }
+                        >
+                          {pair.black}
+                        </button>
+                      ) : (
+                        <span className="move-chip-empty" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p>No moves yet. Make your opening move!</p>
             )}
-
-            {historyTab === 'recent' && (
-              <>
-                {archiveStatus === 'loading' && <p>Loading saved games…</p>}
-                {archiveStatus === 'unavailable' && (
-                  <p>Game history is unavailable. Start the API to enable saving.</p>
-                )}
-                {archiveStatus === 'save-failed' && <p>This game could not be saved. Check the API connection.</p>}
-                {archiveStatus === 'ready' &&
-                  (recentGames.length ? (
-                    <ol>
-                      {recentGames.map((savedGame) => (
-                        <li key={savedGame.id}>
-                          <strong>{savedGame.whitePlayer}</strong>
-                          <span>vs</span>
-                          <strong>{savedGame.blackPlayer}</strong>
-                          <button
-                            type="button"
-                            className="replay-btn"
-                            onClick={() => setSelectedReplayGame(savedGame)}
-                            style={{ gridColumn: '1 / -1', justifySelf: 'start', marginTop: '4px' }}
-                          >
-                            Replay Match
-                          </button>
-                          <small>
-                            {savedGame.result} · {new Date(savedGame.createdAt).toLocaleDateString()}
-                          </small>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p>Completed games will appear here.</p>
-                  ))}
-              </>
-            )}
-          </section>
+          </div>
         </aside>
       </main>
 
-      {!playerColor && (
+      {shouldShowLogin && (
+        <LoginScreen
+          loading={authLoading}
+          onLoginGoogle={loginWithGoogle}
+          onPlayAsGuest={handlePlayAsGuest}
+        />
+      )}
+
+      {shouldShowSetup && (
         <GameSetup
+          account={activeAccount}
           mode={setupMode}
           difficulty={setupDifficulty}
           playerName={playerName}
@@ -579,6 +759,7 @@ function App() {
           onModeChange={setSetupMode}
           onDifficultyChange={setSetupDifficulty}
           onStart={startGame}
+          onSwitchAccount={handleLogout}
         />
       )}
 

@@ -31,6 +31,7 @@ function OptionButtons({ options, selected, onSelect }) {
 }
 
 export default function GameSetup({
+  account,
   mode,
   difficulty,
   playerName,
@@ -38,12 +39,27 @@ export default function GameSetup({
   onModeChange,
   onDifficultyChange,
   onStart,
+  onSwitchAccount,
 }) {
+  const isGuest = Boolean(account?.isAnonymous || account?.isLocalGuest);
+  const accountLabel = account?.displayName || (isGuest ? 'Guest' : account?.email || 'Player');
+
   return (
     <div className="welcome-backdrop">
       <div className="welcome-card" role="dialog" aria-modal="true" aria-label="Choose player color">
-        <span className="label">Welcome</span>
-        <p>Set up your game</p>
+        <div className="setup-account-banner">
+          <span className="setup-account-pill">
+            {isGuest ? 'Playing as Guest' : `Signed in as ${accountLabel}`}
+          </span>
+          {onSwitchAccount && (
+            <button type="button" className="setup-switch-btn" onClick={onSwitchAccount}>
+              Switch account
+            </button>
+          )}
+        </div>
+
+        <span className="label">New Match</span>
+        <p>Choose difficulty &amp; side</p>
 
         <div className="welcome-section">
           <label className="label" htmlFor="player-name">
@@ -55,9 +71,9 @@ export default function GameSetup({
             maxLength={32}
             value={playerName}
             onChange={(event) => onPlayerNameChange(event.target.value)}
-            placeholder="Player"
+            placeholder={isGuest ? 'Guest' : 'Player'}
           />
-          <small className="privacy-note">This name appears in the public game history.</small>
+          <small className="privacy-note">This name appears in match history.</small>
         </div>
 
         <div className="welcome-section">
