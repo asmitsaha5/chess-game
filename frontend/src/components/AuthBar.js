@@ -5,6 +5,7 @@ export default function AuthBar({
   account,
   playerName,
   loading,
+  googleAuthEnabled = isFirebaseConfigured,
   myGames,
   myStats,
   recentGames,
@@ -126,7 +127,7 @@ export default function AuthBar({
             </div>
 
             <div className="account-popover-actions">
-              {isGuest && isFirebaseConfigured && (
+              {isGuest && googleAuthEnabled && (
                 <button
                   type="button"
                   className="auth-button upgrade-google-btn"

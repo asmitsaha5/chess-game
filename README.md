@@ -72,6 +72,10 @@ Each AI difficulty level uses a distinct move-selection strategy in [`frontend/s
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/health` | None | Service and active database (`firestore` or `postgres`) health check |
+| `GET` | `/api/auth/status` | None | Reports whether server-side Google OAuth is enabled |
+| `GET` | `/api/auth/google` | None | Starts server-side Google OAuth 2.0 login flow (adblocker-proof) |
+| `GET` | `/api/auth/google/callback` | None | Handles Google OAuth callback and returns a signed session token |
+| `GET` | `/api/auth/me` | Bearer Token | Returns the authenticated user profile |
 | `GET` | `/api/games?limit=10` | None | Fetch recent public completed matches (`1–50`) |
 | `GET` | `/api/games/:id` | None | Fetch a single match by ID (PGN, players, result) for replay |
 | `GET` | `/api/me/games?limit=20` | Bearer Token | Fetch the authenticated user's match history (`1–50`) |
@@ -183,9 +187,9 @@ gcloud run deploy chess-api \
   --platform managed \
   --region us-central1 \
   --allow-unauthenticated \
-  --set-env-vars USE_FIRESTORE=true,FIREBASE_PROJECT_ID=YOUR_PROJECT_ID,CORS_ORIGIN=https://YOUR_FRONTEND_DOMAIN
+  --set-env-vars USE_FIRESTORE=true,FIREBASE_PROJECT_ID=YOUR_PROJECT_ID,CORS_ORIGIN=https://YOUR_FRONTEND_DOMAIN,GOOGLE_CLIENT_ID=YOUR_OAUTH_CLIENT_ID,GOOGLE_CLIENT_SECRET=YOUR_OAUTH_CLIENT_SECRET,SESSION_SECRET=YOUR_RANDOM_SECRET
 ```
-Copy the resulting Cloud Run service URL (e.g., `https://chess-api-xyz-uc.a.run.app`).
+Copy the resulting Cloud Run service URL (e.g., `https://chess-api-xyz-uc.a.run.app`), and add `https://chess-api-xyz-uc.a.run.app/api/auth/google/callback` to **Authorized redirect URIs** in your Google Cloud OAuth 2.0 Web Client.
 
 ### 3. Deploy Frontend on Vercel
 Set these environment variables in your Vercel project settings (and add your Vercel domain to **Firebase Authentication → Settings → Authorized domains**):

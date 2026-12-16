@@ -188,3 +188,57 @@ test('limits undo to 3 moves per match and updates interactive move history', ()
   expect(undoBtn).toHaveTextContent('0/3');
   expect(undoBtn).toBeDisabled();
 });
+
+function makeUnsignedTestJwt(payload) {
+  const encode = (obj) =>
+    btoa(JSON.stringify(obj)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.sig`;
+}
+
+test('shows Google login when server OAuth is enabled and signs in from #auth_token hash', async () => {
+  const originalFetch = global.fetch;
+  const futureExp = Math.floor(Date.now() / 1000) + 3600;
+  const token = makeUnsignedTestJwt({
+    purpose: 'session',
+    uid: 'oauth-uid-1',
+    email: 'ada@example.com',
+    name: 'Ada Lovelace',
+    picture: null,
+    exp: futureExp,
+  });
+
+  global.fetch = jest.fn(async (url) => {
+    if (String(url).includes('/api/auth/status')) {
+      return { ok: true, status: 200, json: async () => ({ googleOAuth: true }) };
+    }
+    if (String(url).includes('/api/auth/me')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          user: { uid: 'oauth-uid-1', email: 'ada@example.com', displayName: 'Ada Lovelace', photoURL: null },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ games: [] }) };
+  });
+
+  window.history.replaceState(null, '', `/#auth_token=${encodeURIComponent(token)}`);
+
+  try {
+    render(<App />);
+    expect(await screen.findByRole('button', { name: /account menu for ada lovelace/i })).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  } finally {
+    window.localStorage.removeItem('chess-auth-token');
+    global.fetch = originalFetch;
+  }
+});
+
+test('displays OAuth redirect errors from #auth_error hash on login screen', async () => {
+  window.history.replaceState(null, '', '/#auth_error=Google%20sign-in%20was%20cancelled.');
+  render(<App />);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Google sign-in was cancelled.');
+  expect(window.location.hash).toBe('');
+});

@@ -1,10 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import logo from '../assets/logo.png';
 import { isFirebaseConfigured } from '../firebase';
 
-export default function LoginScreen({ loading, onLoginGoogle, onPlayAsGuest }) {
-  const [errorMsg, setErrorMsg] = useState(null);
+export default function LoginScreen({
+  loading,
+  googleAuthEnabled = isFirebaseConfigured,
+  initialError = null,
+  onLoginGoogle,
+  onPlayAsGuest,
+}) {
+  const [errorMsg, setErrorMsg] = useState(initialError);
   const [busyAction, setBusyAction] = useState(null);
+
+  useEffect(() => {
+    if (initialError) {
+      setErrorMsg(initialError);
+    }
+  }, [initialError]);
 
   const handleGoogleLogin = async () => {
     try {
@@ -49,7 +61,7 @@ export default function LoginScreen({ loading, onLoginGoogle, onPlayAsGuest }) {
           <div className="login-loading">Checking your account…</div>
         ) : (
           <div className="login-actions">
-            {isFirebaseConfigured && (
+            {googleAuthEnabled && (
               <>
                 <button
                   type="button"
@@ -94,9 +106,9 @@ export default function LoginScreen({ loading, onLoginGoogle, onPlayAsGuest }) {
               <span>{busyAction === 'guest' ? 'Starting guest session…' : 'Play as Guest'}</span>
             </button>
 
-            {!isFirebaseConfigured && (
+            {!googleAuthEnabled && (
               <small className="login-hint">
-                Guest mode is active. Configure Firebase keys to enable Google Sign-In.
+                Guest mode is active. Configure Google OAuth or Firebase keys to enable Google Sign-In.
               </small>
             )}
 

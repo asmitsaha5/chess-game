@@ -2,7 +2,17 @@ require('dotenv').config();
 
 const cors = require('cors');
 const express = require('express');
-const { initAuth, optionalAuth, requireAuth } = require('./auth');
+const {
+  initAuth,
+  optionalAuth,
+  requireAuth,
+  isGoogleOAuthConfigured,
+  createOAuthState,
+  verifyOAuthState,
+  createSessionToken,
+  buildGoogleAuthUrl,
+  exchangeGoogleCode,
+} = require('./auth');
 const {
   initStore,
   checkHealth,
@@ -14,6 +24,7 @@ const {
 } = require('./store');
 
 const app = express();
+app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 5000);
 
 const allowedOrigins = (process.env.CORS_ORIGIN || '')
@@ -21,10 +32,44 @@ const allowedOrigins = (process.env.CORS_ORIGIN || '')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+function isAllowedOrigin(origin) {
+  const isDevelopment = process.env.NODE_ENV !== 'production';
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (isDevelopment && allowedOrigins.length === 0) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  } catch (_err) {
+    return false;
+  }
+}
+
+function resolveReturnTo(requestedReturnTo, request) {
+  const candidates = [requestedReturnTo, request.get('origin'), request.get('referer')].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && isAllowedOrigin(parsed.origin)) {
+        return parsed.origin;
+      }
+    } catch (_err) {
+      // Ignore invalid URL candidate
+    }
+  }
+  return allowedOrigins[0] || 'http://localhost:3000';
+}
+
+function resolveOAuthRedirectUri(request) {
+  if (process.env.GOOGLE_REDIRECT_URI) {
+    return process.env.GOOGLE_REDIRECT_URI;
+  }
+  return `${request.protocol}://${request.get('host')}/api/auth/google/callback`;
+}
+
 app.use(cors({
   origin(origin, callback) {
-    const isDevelopment = process.env.NODE_ENV !== 'production';
-    if (!origin || allowedOrigins.includes(origin) || (isDevelopment && allowedOrigins.length === 0) || origin.includes('localhost') || origin.includes('127.0.0.1')) {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
       return;
     }
@@ -40,6 +85,67 @@ app.get('/api/health', async (_request, response) => {
     response.json({ status: 'ok', database: dbStatus });
   } catch (error) {
     response.status(503).json({ status: 'error', database: 'unavailable', message: error.message });
+  }
+});
+
+// Auth capability & session endpoints
+app.get('/api/auth/status', (_request, response) => {
+  response.json({ googleOAuth: isGoogleOAuthConfigured() });
+});
+
+app.get('/api/auth/me', requireAuth, (request, response) => {
+  const { uid, email, name, displayName, picture, photoURL } = request.user;
+  response.json({
+    user: {
+      uid,
+      email: email || null,
+      displayName: displayName || name || (email ? email.split('@')[0] : 'Player'),
+      photoURL: photoURL || picture || null,
+    },
+  });
+});
+
+app.get('/api/auth/google', (request, response) => {
+  const returnTo = resolveReturnTo(request.query.returnTo, request);
+  if (!isGoogleOAuthConfigured()) {
+    response.redirect(`${returnTo}/#auth_error=${encodeURIComponent('Google OAuth is not configured on the server.')}`);
+    return;
+  }
+  const state = createOAuthState(returnTo);
+  const redirectUri = resolveOAuthRedirectUri(request);
+  response.redirect(buildGoogleAuthUrl({ redirectUri, state }));
+});
+
+app.get('/api/auth/google/callback', async (request, response) => {
+  const fallbackReturnTo = resolveReturnTo(null, request);
+  const statePayload = verifyOAuthState(request.query.state);
+  const returnTo = statePayload?.returnTo && isAllowedOrigin(statePayload.returnTo)
+    ? statePayload.returnTo
+    : fallbackReturnTo;
+
+  if (!statePayload) {
+    response.redirect(`${returnTo}/#auth_error=${encodeURIComponent('Sign-in session expired. Please try again.')}`);
+    return;
+  }
+
+  if (request.query.error || typeof request.query.code !== 'string' || !request.query.code) {
+    response.redirect(`${returnTo}/#auth_error=${encodeURIComponent('Google sign-in was cancelled or denied.')}`);
+    return;
+  }
+
+  if (!isGoogleOAuthConfigured()) {
+    response.redirect(`${returnTo}/#auth_error=${encodeURIComponent('Google OAuth is not configured on the server.')}`);
+    return;
+  }
+
+  try {
+    const redirectUri = resolveOAuthRedirectUri(request);
+    const user = await exchangeGoogleCode({ code: request.query.code, redirectUri });
+    const sessionToken = createSessionToken(user);
+    response.redirect(`${returnTo}/#auth_token=${encodeURIComponent(sessionToken)}`);
+  } catch (error) {
+    console.error('Google OAuth callback failed:', error.message);
+    response.redirect(`${returnTo}/#auth_error=${encodeURIComponent('Google sign-in failed. Please try again.')}`);
   }
 });
 

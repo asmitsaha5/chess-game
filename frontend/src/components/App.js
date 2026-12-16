@@ -15,7 +15,7 @@ import {
   isPromotionMove,
 } from '../game/chessUtils';
 import { fetchRecentGames, fetchMyGames, fetchMyStats, saveGame } from '../api/games';
-import { subscribeToAuth, loginWithGoogle, loginAsGuest, logoutUser, isFirebaseConfigured } from '../firebase';
+import { subscribeToAuth, loginWithGoogle, loginAsGuest, logoutUser, isFirebaseConfigured, checkServerGoogleOAuth } from '../firebase';
 import GameOverModal from './GameOverModal';
 import GameSetup from './GameSetup';
 import LoginScreen from './LoginScreen';
@@ -114,6 +114,8 @@ function App() {
   const [user, setUser] = useState(null);
   const [guestSession, setGuestSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
+  const [serverGoogleOAuth, setServerGoogleOAuth] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [recentGames, setRecentGames] = useState([]);
   const [myGames, setMyGames] = useState([]);
@@ -169,20 +171,34 @@ function App() {
     undosRemaining > 0 &&
     moveHistory.length >= minMovesToUndo;
 
-  // Subscribe to Firebase Auth
+  // Subscribe to Auth (Backend OAuth session + Firebase fallback)
   useEffect(() => {
-    const unsubscribe = subscribeToAuth((currentUser) => {
-      setUser(currentUser);
-      setAuthLoading(false);
-      if (currentUser) {
-        setGuestSession(null);
-        setShowLoginModal(false);
-        if (currentUser.displayName) {
-          setPlayerName(currentUser.displayName);
-        }
-      }
+    let active = true;
+    checkServerGoogleOAuth().then((enabled) => {
+      if (active) setServerGoogleOAuth(enabled);
     });
-    return unsubscribe;
+
+    const unsubscribe = subscribeToAuth(
+      (currentUser) => {
+        setUser(currentUser);
+        setAuthLoading(false);
+        if (currentUser) {
+          setAuthError(null);
+          setGuestSession(null);
+          setShowLoginModal(false);
+          if (currentUser.displayName) {
+            setPlayerName(currentUser.displayName);
+          }
+        }
+      },
+      (errMessage) => {
+        if (active) setAuthError(errMessage);
+      }
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Fetch Public Games
@@ -510,6 +526,7 @@ function App() {
       ? myStats
       : computeStatsFromGames(displayedMyGames);
 
+  const googleAuthEnabled = isFirebaseConfigured || serverGoogleOAuth;
   const shouldShowLogin = (!authLoading && !activeAccount) || showLoginModal;
   const shouldShowSetup = !authLoading && activeAccount && !playerColor && !showLoginModal;
 
@@ -553,6 +570,7 @@ function App() {
             account={activeAccount}
             playerName={playerName}
             loading={authLoading}
+            googleAuthEnabled={googleAuthEnabled}
             myGames={displayedMyGames}
             myStats={displayedMyStats}
             recentGames={recentGames}
@@ -744,6 +762,8 @@ function App() {
       {shouldShowLogin && (
         <LoginScreen
           loading={authLoading}
+          googleAuthEnabled={googleAuthEnabled}
+          initialError={authError}
           onLoginGoogle={loginWithGoogle}
           onPlayAsGuest={handlePlayAsGuest}
         />
