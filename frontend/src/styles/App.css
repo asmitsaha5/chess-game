@@ -164,6 +164,12 @@
   box-shadow: none;
 }
 
+.undo-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .undo-badge {
   display: inline-flex;
   align-items: center;
@@ -175,6 +181,10 @@
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.02em;
+}
+
+.undo-badge.active-side:not(.empty) {
+  box-shadow: 0 0 0 1px rgba(244, 201, 93, 0.55);
 }
 
 .undo-button:disabled .undo-badge,

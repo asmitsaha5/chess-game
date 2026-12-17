@@ -24,6 +24,7 @@ import AuthBar from './AuthBar';
 import GameReplayModal from './GameReplayModal';
 
 const MAX_UNDOS_PER_MATCH = 3;
+const INITIAL_UNDOS = { w: MAX_UNDOS_PER_MATCH, b: MAX_UNDOS_PER_MATCH };
 const LOCAL_HISTORY_KEY = 'chess-local-match-history';
 const PIECE_NAMES = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen' };
 const PIECE_SYMBOLS = {
@@ -107,7 +108,7 @@ function App() {
   const [setupMode, setSetupMode] = useState('ai');
   const [playerColor, setPlayerColor] = useState(null);
   const [playerName, setPlayerName] = useState(() => window.localStorage.getItem('chess-player-name') || 'Player');
-  const [undosRemaining, setUndosRemaining] = useState(MAX_UNDOS_PER_MATCH);
+  const [undosRemaining, setUndosRemaining] = useState(INITIAL_UNDOS);
   const [viewMoveIndex, setViewMoveIndex] = useState(null);
 
   // Auth & Match History states
@@ -164,12 +165,29 @@ function App() {
     ...(!isPreviewing && selectedSquare ? getHighlightStyles(selectedSquare, legalMoves, boardTheme) : {}),
   };
 
+  const lastMovedSide = moveHistory.length > 0 ? (game.turn() === 'w' ? 'b' : 'w') : null;
+  const activeUndoSide = mode === 'local' ? lastMovedSide : playerColor;
+  const activeUndosRemaining = activeUndoSide ? undosRemaining[activeUndoSide] : MAX_UNDOS_PER_MATCH;
+
   const minMovesToUndo = mode === 'ai' && playerColor === 'b' ? 2 : 1;
   const canUndo =
     Boolean(playerColor) &&
     !status.isGameOver &&
-    undosRemaining > 0 &&
+    Boolean(activeUndoSide) &&
+    activeUndosRemaining > 0 &&
     moveHistory.length >= minMovesToUndo;
+
+  const activeSideLabel = activeUndoSide === 'w' ? 'White' : 'Black';
+  const undoTitle =
+    mode === 'local'
+      ? !activeUndoSide
+        ? `No moves to undo yet (White ${undosRemaining.w}/${MAX_UNDOS_PER_MATCH}, Black ${undosRemaining.b}/${MAX_UNDOS_PER_MATCH})`
+        : activeUndosRemaining === 0
+          ? `${activeSideLabel} has no undo moves remaining in this match`
+          : `Undo ${activeSideLabel}'s last move (${activeUndosRemaining} remaining for ${activeSideLabel})`
+      : activeUndosRemaining === 0
+        ? 'No undo moves remaining in this match'
+        : `Undo last move (${activeUndosRemaining} remaining)`;
 
   // Subscribe to Auth (Backend OAuth session + Firebase fallback)
   useEffect(() => {
@@ -310,7 +328,7 @@ function App() {
   }
 
   function undoTurn() {
-    if (!canUndo) return;
+    if (!canUndo || !activeUndoSide) return;
     clearComputerMove();
     setIsThinking(false);
     setPendingPromotion(null);
@@ -325,7 +343,10 @@ function App() {
       setLastMove(getLastMoveFromHistory(nextGame));
       return nextGame;
     });
-    setUndosRemaining((prev) => Math.max(0, prev - 1));
+    setUndosRemaining((prev) => ({
+      ...prev,
+      [activeUndoSide]: Math.max(0, prev[activeUndoSide] - 1),
+    }));
   }
 
   const restartGame = useCallback(() => {
@@ -337,7 +358,7 @@ function App() {
     setSelectedSquare(null);
     setLastMove(null);
     setViewMoveIndex(null);
-    setUndosRemaining(MAX_UNDOS_PER_MATCH);
+    setUndosRemaining(INITIAL_UNDOS);
     setPlayerColor(null);
     setSetupDifficulty(difficulty);
     setSetupMode(mode);
@@ -356,7 +377,7 @@ function App() {
       setSelectedSquare(null);
       setLastMove(null);
       setViewMoveIndex(null);
-      setUndosRemaining(MAX_UNDOS_PER_MATCH);
+      setUndosRemaining(INITIAL_UNDOS);
     },
     [clearComputerMove, setupDifficulty, setupMode]
   );
@@ -593,16 +614,33 @@ function App() {
             className="undo-button"
             onClick={undoTurn}
             disabled={!canUndo}
-            title={
-              undosRemaining === 0
-                ? 'No undo moves remaining in this match'
-                : `Undo last move (${undosRemaining} remaining)`
-            }
+            title={undoTitle}
           >
             <span>Undo</span>
-            <span className={`undo-badge ${undosRemaining === 0 ? 'empty' : ''}`}>
-              {undosRemaining}/{MAX_UNDOS_PER_MATCH}
-            </span>
+            {mode === 'local' ? (
+              <span className="undo-badges">
+                <span
+                  className={`undo-badge ${activeUndoSide === 'w' ? 'active-side' : ''} ${
+                    undosRemaining.w === 0 ? 'empty' : ''
+                  }`}
+                  aria-label={`White undos remaining: ${undosRemaining.w} of ${MAX_UNDOS_PER_MATCH}`}
+                >
+                  ♔ {undosRemaining.w}/{MAX_UNDOS_PER_MATCH}
+                </span>
+                <span
+                  className={`undo-badge ${activeUndoSide === 'b' ? 'active-side' : ''} ${
+                    undosRemaining.b === 0 ? 'empty' : ''
+                  }`}
+                  aria-label={`Black undos remaining: ${undosRemaining.b} of ${MAX_UNDOS_PER_MATCH}`}
+                >
+                  ♚ {undosRemaining.b}/{MAX_UNDOS_PER_MATCH}
+                </span>
+              </span>
+            ) : (
+              <span className={`undo-badge ${activeUndosRemaining === 0 ? 'empty' : ''}`}>
+                {activeUndosRemaining}/{MAX_UNDOS_PER_MATCH}
+              </span>
+            )}
           </button>
         </div>
         {playerColor && (

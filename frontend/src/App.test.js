@@ -155,7 +155,7 @@ test('shows Chess.com-style login screen first, then side/difficulty setup, and 
   expect(screen.getByRole('button', { name: /play as guest/i })).toBeInTheDocument();
 });
 
-test('limits undo to 3 moves per match and updates interactive move history', () => {
+test('gives each side 3 independent undos in vs Human (local) mode and updates interactive move history', () => {
   render(<App />);
 
   // Enter as Guest and choose Local 2-Player so moves are synchronous
@@ -164,29 +164,73 @@ test('limits undo to 3 moves per match and updates interactive move history', ()
   fireEvent.click(screen.getByRole('button', { name: /white at bottom/i }));
 
   const undoBtn = screen.getByRole('button', { name: /undo/i });
+  const whiteUndoBadge = screen.getByLabelText(/white undos remaining/i);
+  const blackUndoBadge = screen.getByLabelText(/black undos remaining/i);
+
   expect(undoBtn).toBeDisabled();
-  expect(undoBtn).toHaveTextContent('3/3');
+  expect(whiteUndoBadge).toHaveTextContent('3/3');
+  expect(blackUndoBadge).toHaveTextContent('3/3');
 
-  // Make 4 moves and use 3 undos
   const makeMoveBtn = screen.getByTestId('mock-drop-move');
-  fireEvent.click(makeMoveBtn);
-  fireEvent.click(makeMoveBtn);
-  fireEvent.click(makeMoveBtn);
-  fireEvent.click(makeMoveBtn);
 
-  // Move history shows interactive chips and count
-  expect(screen.getAllByRole('button', { name: 'e4' }).length).toBeGreaterThan(0);
+  // White makes a move and uses all 3 of White's undos
+  for (let remaining = 2; remaining >= 0; remaining -= 1) {
+    fireEvent.click(makeMoveBtn);
+    expect(screen.getAllByRole('button', { name: 'e4' }).length).toBeGreaterThan(0);
+    expect(undoBtn).toBeEnabled();
+    fireEvent.click(undoBtn);
+    expect(whiteUndoBadge).toHaveTextContent(`${remaining}/3`);
+    expect(blackUndoBadge).toHaveTextContent('3/3');
+  }
+
+  // White has 0 undos left, so White cannot undo their next move
+  fireEvent.click(makeMoveBtn);
+  expect(undoBtn).toBeDisabled();
+
+  // Black makes a move and still has all 3 of Black's undos
+  fireEvent.click(makeMoveBtn);
   expect(undoBtn).toBeEnabled();
 
-  fireEvent.click(undoBtn);
-  expect(undoBtn).toHaveTextContent('2/3');
+  for (let remaining = 2; remaining >= 0; remaining -= 1) {
+    fireEvent.click(undoBtn);
+    expect(whiteUndoBadge).toHaveTextContent('0/3');
+    expect(blackUndoBadge).toHaveTextContent(`${remaining}/3`);
+    if (remaining > 0) {
+      expect(undoBtn).toBeDisabled(); // White's move is now on top with 0 undos left
+      fireEvent.click(makeMoveBtn); // Black moves again
+      expect(undoBtn).toBeEnabled();
+    }
+  }
 
-  fireEvent.click(undoBtn);
-  expect(undoBtn).toHaveTextContent('1/3');
-
-  fireEvent.click(undoBtn);
-  expect(undoBtn).toHaveTextContent('0/3');
   expect(undoBtn).toBeDisabled();
+});
+
+test('limits player to 3 undos in vs Computer mode', () => {
+  jest.useFakeTimers();
+  try {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /play as guest/i }));
+    fireEvent.click(screen.getByRole('button', { name: /play as white/i }));
+
+    const undoBtn = screen.getByRole('button', { name: /undo/i });
+    expect(undoBtn).toBeDisabled();
+    expect(undoBtn).toHaveTextContent('3/3');
+
+    const makeMoveBtn = screen.getByTestId('mock-drop-move');
+
+    for (let remaining = 2; remaining >= 0; remaining -= 1) {
+      fireEvent.click(makeMoveBtn);
+      expect(undoBtn).toBeEnabled();
+      fireEvent.click(undoBtn);
+      expect(undoBtn).toHaveTextContent(`${remaining}/3`);
+    }
+
+    fireEvent.click(makeMoveBtn);
+    expect(undoBtn).toBeDisabled();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 function makeUnsignedTestJwt(payload) {
