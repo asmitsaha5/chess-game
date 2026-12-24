@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import logo from '../assets/logo.png';
 import { isFirebaseConfigured } from '../firebase';
+
+const logo = `${process.env.PUBLIC_URL || ''}/logo.png`;
 
 export default function LoginScreen({
   loading,

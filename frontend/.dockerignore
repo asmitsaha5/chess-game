@@ -1,7 +1,0 @@
-node_modules
-backend/node_modules
-build
-coverage
-.git
-.env*
-npm-debug.log*

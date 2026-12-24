@@ -1,5 +1,4 @@
 import { cloneGame } from './chessUtils';
-import { Chess } from 'chess.js';
 const HARD_DEPTH = 2;
 export const PIECE_VALUES = {
   p: 100,
@@ -86,11 +85,4 @@ export function getBestMove(game, difficulty, computerColor) {
     }
   });
   return getRandomMove(bestMoves);
-}
-export function getBestMoveFromFen(fen, difficulty) {
-  const game = new Chess(fen);
-  const computerColor = game.turn();          // whoever is to move is the computer
-  const move = getBestMove(game, difficulty, computerColor);
-  if (!move) return null;
-  return { san: move.san, from: move.from, to: move.to, promotion: move.promotion };
 }

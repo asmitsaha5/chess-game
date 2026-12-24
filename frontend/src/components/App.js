@@ -2,7 +2,6 @@ import '../styles/App.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import logo from '../assets/logo.png';
 import { getBestMove } from '../game/ai';
 import { getHighlightStyles, getLastMoveStyles, BOARD_THEMES } from '../game/boardStyles';
 import {
@@ -22,6 +21,8 @@ import LoginScreen from './LoginScreen';
 import PromotionPicker from './PromotionPicker';
 import AuthBar from './AuthBar';
 import GameReplayModal from './GameReplayModal';
+
+const logo = `${process.env.PUBLIC_URL || ''}/logo.png`;
 
 const MAX_UNDOS_PER_MATCH = 3;
 const INITIAL_UNDOS = { w: MAX_UNDOS_PER_MATCH, b: MAX_UNDOS_PER_MATCH };

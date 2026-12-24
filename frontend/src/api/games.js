@@ -42,12 +42,6 @@ export async function fetchMyStats() {
   return response.json();
 }
 
-export async function fetchGameById(gameId) {
-  const response = await fetch(`${API_BASE_URL}/api/games/${gameId}`);
-  if (!response.ok) throw new Error('Game not found.');
-  return response.json();
-}
-
 export async function saveGame(game) {
   const headers = await getHeaders();
   const response = await fetch(`${API_BASE_URL}/api/games`, {
